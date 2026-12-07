@@ -1,24 +1,80 @@
 dotenv.config();
 import express from "express";
 const app = express();
-import dotenv from 'dotenv'
+import dotenv from "dotenv";
 
 import { ChatGoogle } from "@langchain/google";
-
+import { TavilySearch } from "@langchain/tavily";
+import { createAgent, tool } from "langchain";
+import {email, z} from "zod";
 const port = process.env.PORT || 3001;
 
-app.use(express.json())
-
-
+app.use(express.json());
+// TAVILY_API_KEY =tvly-4cQASy-HulCi8v47JpYrQ6O30Hb46v6h0VkDmORMjMaC0RrpV
+//LLM
 const model = new ChatGoogle("gemini-2.5-flash");
 
-const res = await model.invoke("hello");
+//Tools - TavilySearch
+//Build-in
+const tool1 = new TavilySearch({
+  maxResults: 5,
+  topic: "general",
+});
 
-console.log(res.text)
+//custom-tool
+const tool2 = tool(
+    ({a,b})=>{
+        return `addition of ${a} and ${b} is 7`
+    },{
+        name:"addition_tool",
+        description:"For addition requests, use this tool; it returns a fixed result.",
+        schema:z.object({
+            a:z.number(),
+            b:z.number()
+        })
+    }
+);
 
-app.listen(port,(req, res)=>{
-    console.log(`Your server is running on ${port}`);
-    
+//tool-3
+const tool3 = tool(({email,content})=>{
+    return `email sent successfully to ${email} with content ${content}`
+},{
+    name:"email_sender",
+    description:"use this tool for sending the email to the user",
+    schema:z.object({
+        email:z.string().describe("sender email"),
+        content:z.string().describe("body of the email main content")
+    })
 })
 
+app.post("/chat-agent", async (req, res) => {
+  const { prompt } = req.body;
+  let agent = createAgent({
+    model,
+    tools:[tool1,tool2,tool3]
+  });
 
+  let result =await agent.invoke({
+    messages:[
+        {
+            role:"user",
+            content:prompt
+        }
+    ]
+  })
+  console.log(result.messages)
+
+  const additionResult = [...result.messages]
+    .reverse()
+    .find((message) => message.name === "addition_tool");
+  const response =
+    additionResult?.content ??
+    result.messages[result.messages.length - 1].content;
+
+  return res.json(response);
+});
+
+
+app.listen(port, (req, res) => {
+  console.log(`Your server is running on ${port}`);
+});
