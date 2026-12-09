@@ -116,7 +116,16 @@ const agent = async (state) => {
   //   messages:[result]
   // }
 
-  const parsed = JSON.parse(result.content);
+  // Models often wrap JSON in ```json fences; extract the raw object before parsing.
+  const raw = String(result.content);
+  const match = raw.match(/\{[\s\S]*\}/);
+  let parsed;
+  try {
+    parsed = JSON.parse(match ? match[0] : raw);
+  } catch {
+    // Fall back to treating the whole reply as a plain answer.
+    parsed = { response: raw, approvalRequires: false };
+  }
 
   return {
     aiResponse: parsed.response,
