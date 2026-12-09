@@ -6,13 +6,14 @@ import dotenv from "dotenv";
 import { ChatGoogle } from "@langchain/google";
 import { TavilySearch } from "@langchain/tavily";
 import { createAgent, tool } from "langchain";
-import {email, z} from "zod";
+import { MessagesAnnotation, StateGraph, ToolNode } from "@langchain/langgraph";
+import { z} from "zod";
 const port = process.env.PORT || 3001;
 
 app.use(express.json());
 // TAVILY_API_KEY =tvly-4cQASy-HulCi8v47JpYrQ6O30Hb46v6h0VkDmORMjMaC0RrpV
 //LLM
-const model = new ChatGoogle("gemini-2.5-flash");
+
 
 //Tools - TavilySearch
 //Build-in
@@ -46,7 +47,52 @@ const tool3 = tool(({email,content})=>{
         content:z.string().describe("body of the email main content")
     })
 })
+const tools = [tool1,tool2,tool3];
+const model = new ChatGoogle("gemini-2.5-flash").bindTools(tools)
 
+const toolNode = new ToolNode(tools);
+
+const agent = async(state)=>{
+  const result  = await model.invoke(state.messages)
+
+  return {
+    messages:[result]
+  }
+}
+
+const shouldContinue = async(state)=>{
+  console.log(state)
+  if(state.messages[state.messages.length -1].tool_calls.length > 0){
+    return "tool_node"
+  }
+  else{
+    return "__end__"
+  }
+}
+const graph = new StateGraph(MessagesAnnotation)
+.addNode("agent",agent)
+.addNode("tool_node",toolNode)
+.addEdge("__start__","agent")
+.addConditionalEdges("agent",shouldContinue)
+.addEdge("tool_node", "agent")
+.compile()
+
+app.post("/chat-agent-langraph", async (req, res) => {
+    const {prompt} = req.body;
+    const result  = await graph.invoke({
+      messages:[
+        {
+          role:"user",
+          content:prompt
+        }
+      ]
+    })
+    console.log(result.messages)
+    return res.json(result.messages[result.messages.length -1].content)
+})
+
+
+/*
 app.post("/chat-agent", async (req, res) => {
   const { prompt } = req.body;
   let agent = createAgent({
@@ -73,6 +119,8 @@ app.post("/chat-agent", async (req, res) => {
 
   return res.json(response);
 });
+
+*/
 
 
 app.listen(port, (req, res) => {

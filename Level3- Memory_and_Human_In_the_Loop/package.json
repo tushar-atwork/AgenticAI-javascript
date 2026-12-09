@@ -1,0 +1,41 @@
+{
+  "name": "Level3",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "nodemon index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.337",
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@google/genai": "^3.7.0",
+    "@langchain/core": "^1.5.2",
+    "@langchain/google": "^0.2.18",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/langgraph-checkpoint-mongodb": "^1.5.2",
+    "@langchain/tavily": "^1.2.1",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "langchain": "^1.6.10",
+    "mongodb": "^7.10.0",
+    "nodemon": "^3.1.11",
+    "zod": "^4.6.7"
+  },
+  "allowScripts": {
+    "@langchain/google@0.2.18": true,
+    "@langchain/core@1.5.2": true,
+    "@langchain/tavily@1.2.1": true,
+    "langchain@1.6.10": true,
+    "zod@4.6.7": true,
+    "@langchain/langgraph@1.7.7": true,
+    "@langchain/langgraph-checkpoint-mongodb@1.5.2": true,
+    "mongodb@6.22.0": true,
+    "mongodb@7.10.0": true
+  }
+}
