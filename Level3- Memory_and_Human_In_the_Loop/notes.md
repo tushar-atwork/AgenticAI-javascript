@@ -4,6 +4,8 @@
 
 > 🏠 [Root README](../README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 📄 [Level README](./README.md) · ⬅️ [Level 2 notes](../Level2-AI-agent/notes.md)
 
+> 📖 Unsure about a term (checkpoint, thread, HITL, guardrails)? See the [AI glossary in Level 1](../Level1/notes.md#-ai-glossary-common-terms-and-what-they-mean).
+
 **Overview.** Level 2 agents forget everything and act without asking. Level 3 fixes both. A **checkpointer** (MongoDB) saves the graph's state under a `thread_id`, giving **memory** and the ability to pause and resume. With `interrupt()` the graph pauses for a human to approve or reject a sensitive action, then continues when you send `Command({ resume })`.
 
 ---

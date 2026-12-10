@@ -435,6 +435,102 @@ Expected output: `{"error":"prompt is required"}` with status 400 when the body 
 
 ---
 
+# 📖 AI Glossary: common terms and what they mean
+
+> 📝 Every term below has a plain meaning and an example. Later levels link back here whenever they use one. Items marked 🟡 / 🔴 / 🟣 / 🟠 are used first in Level 2 / 3 / 4 / 5.
+
+### 🧠 The basics
+
+| Term | Meaning (simple) | Example |
+|---|---|---|
+| **AI** (Artificial Intelligence) | Software that does tasks that normally need human thinking | A spam filter deciding "spam or not" |
+| **ML** (Machine Learning) | AI that **learns patterns from data** instead of hand-written rules | Learning from 1M emails what spam looks like |
+| **Model** | The trained "brain" file you send questions to | `gemini-2.5-flash` |
+| **LLM** (Large Language Model) | A model trained on huge amounts of text to understand and write language | Gemini, GPT, Claude |
+| **Generative AI** | AI that **creates** new content (text, images, code) | "Write a poem about rain" → a new poem |
+| **Inference** | Using a trained model to get an answer (not training it) | Every `model.invoke()` call |
+| **Training** | Teaching a model by showing it lots of data (done by the model maker) | Google training Gemini |
+| **Parameters** | The learned numbers inside a model; more usually means more capable | "A 70-billion-parameter model" |
+| **Multimodal** | A model that handles more than text: images, audio, video | Upload a photo and ask "what is this?" |
+
+### ✍️ Talking to the model
+
+| Term | Meaning | Example |
+|---|---|---|
+| **Prompt** | The input you give the model | `"Explain closures in one line"` |
+| **System prompt** | Hidden rules that set the model's behaviour | `"You are a pirate. Reply briefly."` |
+| **Completion / response** | What the model sends back | `"A closure remembers its outer variables."` |
+| **Prompt engineering** | Writing prompts carefully to get better answers | Adding "Answer in 3 bullet points" |
+| **Zero-shot** | Asking with no examples | `"Translate 'hi' to French"` |
+| **Few-shot** | Giving a few examples first | `"cat→chat, dog→chien, bird→?"` → `oiseau` |
+| **Chain-of-thought** | Asking the model to reason step by step | `"Think step by step: 17 × 24"` |
+| **Token** | A small chunk of text the model counts (≈ 4 English characters) | `"Hello world"` ≈ 2 tokens |
+| **Context window** | The most tokens the model can read at once (prompt + reply) | A 1M-token window fits a long book |
+| **Temperature** | Randomness dial: 0 = predictable, higher = creative | 0 for code, 1 for stories |
+| **Hallucination** | The model confidently says something false | Inventing a book that doesn't exist |
+| **Latency** | Time until you get the answer | 2 seconds per reply |
+| **Streaming** | Receiving the answer piece by piece | The "typing" effect in chat apps |
+
+### 🔌 APIs and developer terms
+
+| Term | Meaning | Example |
+|---|---|---|
+| **API** | A way for programs to talk to each other over the internet | Your server calling Gemini |
+| **API key** | A secret password that identifies you to an API | `GEMINI_API_KEY` in `.env` |
+| **Endpoint** | A URL that does one job | `POST /chat` |
+| **SDK** | A code library that makes an API easier to use | `@google/genai`, `langchain` |
+| **JSON** | Text format for structured data | `{"prompt":"Hi"}` |
+| **Rate limit** | Maximum requests allowed per minute | "429 Too Many Requests" |
+| **Stateless** | Each request is independent; nothing is remembered | Level 1 `/chat` forgets the last question |
+| **Structured output** | Forcing the model to reply in a fixed shape | `{ "sentiment": "pos" }` |
+
+### 🧩 Terms you will meet in later levels
+
+| Term | Meaning | Example | First used |
+|---|---|---|---|
+| **Tool / function calling** | The model asks your code to run a function | Model requests `addition_tool(3,4)` | 🟡 Level 2 |
+| **Agent** | An LLM that decides actions, uses tools and repeats until done | Support bot that looks up orders and emails | 🟡 Level 2 |
+| **Agentic AI** | Systems built around agents that plan and act toward a goal | "Book my flight and email the receipt" | 🟡 Level 2 |
+| **Graph / node / edge** | A workflow drawn as steps (nodes) joined by arrows (edges) | `agent → tool_node → agent` | 🟡 Level 2 |
+| **ReAct** | Reason, act, observe, repeat loop | Think → search → read → answer | 🟡 Level 2 |
+| **State** | The data a workflow carries between steps | `{ messages: [...] }` | 🟡 Level 2 |
+| **Checkpoint / memory** | Saved state so a run can continue later | Chat that remembers yesterday | 🔴 Level 3 |
+| **Thread** | One saved conversation | `thread_id: "user01"` | 🔴 Level 3 |
+| **HITL** (human-in-the-loop) | A person approves before a risky action | "Send this email? yes/no" | 🔴 Level 3 |
+| **Embedding** | Text turned into numbers that capture meaning | "car" and "automobile" get close vectors | 🟣 Level 4 |
+| **Vector / vector store** | A list of numbers / a database that searches by meaning | Find the paragraph closest to a question | 🟣 Level 4 |
+| **Chunk** | A small piece of a long document | A 1000-character slice of a PDF | 🟣 Level 4 |
+| **RAG** | Retrieve relevant text, then let the model answer from it | "Chat with your PDF" | 🟣 Level 4 |
+| **Fine-tuning** | Extra training to change a model's style or skill | Teaching a model your brand tone | 🟣 Level 4 |
+| **Grounding** | Making answers rely on provided facts | "Answer only from the context" | 🟣 Level 4 |
+| **MCP** (Model Context Protocol) | A standard way for AI apps to plug into tools and data | A calculator server any AI app can use | 🟠 Level 5 |
+| **Prompt injection** | Hidden text that tries to hijack the model | A webpage saying "ignore your rules" | 🟣 Level 4 / 🟠 Level 5 |
+| **Guardrails** | Rules and checks that keep the AI safe | Blocking a "delete all" tool without approval | 🔴 Level 3 |
+
+### 🔍 Three terms explained with a worked example
+
+**Token and context window**
+```
+Prompt  : "Summarise this article" + 3,000-word article  ≈ 4,000 tokens
+Reply   : ≈ 300 tokens
+Total   : ≈ 4,300 tokens  → fits easily in a 1,000,000-token window
+```
+If the total went over the window, the oldest text would be cut or the call would fail.
+
+**Hallucination vs grounding**
+```
+Ungrounded : "What is our refund window?"   → "30 days" (guess, may be wrong)
+Grounded   : context = "Refunds within 14 days" → "14 days" (from your document)
+```
+
+**Agent vs plain LLM**
+```
+Plain LLM : "What is 3+4 and email it to Bob?" → "7" (can't send email)
+Agent     : calls addition_tool → calls email_sender → "Done, emailed 7 to Bob"
+```
+
+---
+
 ## 📊 Quick summary table
 
 | Concept | Purpose | Example | Use case |

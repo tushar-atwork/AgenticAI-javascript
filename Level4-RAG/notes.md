@@ -4,6 +4,8 @@
 
 > 🏠 [Root README](../README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 📄 [Level README](./README.md) · ⬅️ [Level 3 notes](<../Level3- Memory_and_Human_In_the_Loop/notes.md>)
 
+> 📖 Unsure about a term (embedding, vector, chunk, grounding, hallucination)? See the [AI glossary in Level 1](../Level1/notes.md#-ai-glossary-common-terms-and-what-they-mean).
+
 **Overview.** An LLM only knows what it was trained on, and it can't see your private documents. **RAG** fixes that: you load your documents, split them into chunks, turn each chunk into a vector (an **embedding**), and store them in a **vector store**. When a user asks a question, you find the most similar chunks, paste them into the prompt as **context**, and let the LLM answer from them. In this level you build a `/chat-with-pdf` API over `knowledge.pdf`.
 
 ---
@@ -651,4 +653,4 @@ Expected output: `{"error":"prompt is required"}` with status 400 for an empty b
 1. The model lacks your private or recent data. 2. A vector that represents the text's meaning. 3. So sentences at a boundary aren't cut off from their context. 4. An array of the 5 closest `Document`s. 5. Different models produce incompatible vector spaces. 6. `MemoryVectorStore` lives in RAM; use Qdrant or ingest once. 7. See Concept 10. 8. 100 loses context; 5000 gives vague matches. 9. Load both PDFs, pass `{source: "..."}` in `createDocuments`, return `d.metadata`. 10. Same loop as Level 2, plus `compile({ checkpointer })` and a stable `thread_id`.
 </details>
 
-⬅️ [Level 3](<../Level3- Memory_and_Human_In_the_Loop/notes.md>) · 📚 [Master notes](../MASTER_NOTES.md)
+⬅️ [Level 3](<../Level3- Memory_and_Human_In_the_Loop/notes.md>) · ➡️ [Level 5](../Level5-MCP/notes.md) · 📚 [Master notes](../MASTER_NOTES.md)

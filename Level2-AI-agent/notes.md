@@ -4,6 +4,8 @@
 
 > 🏠 [Root README](../README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 📄 [Level README](./README.md) · ⬅️ [Level 1 notes](../Level1/notes.md) · ➡️ [Level 3 notes](<../Level3- Memory_and_Human_In_the_Loop/notes.md>)
 
+> 📖 Unsure about a term (agent, tool calling, ReAct, state)? See the [AI glossary in Level 1](../Level1/notes.md#-ai-glossary-common-terms-and-what-they-mean).
+
 **Overview.** Level 1 could only talk. In Level 2 the model can **act**. You give it tools (web search, custom functions), and a LangGraph graph loops: the model decides, your code runs the tool, the result goes back to the model, until it can give a final answer. This is an **agent**.
 
 ---

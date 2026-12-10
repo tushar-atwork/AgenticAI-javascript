@@ -102,4 +102,4 @@ curl -X POST http://localhost:3001/chat-with-pdf \
 
 ---
 
-⬅️ [Level 3](<../Level3- Memory_and_Human_In_the_Loop/README.md>) · 📚 [Master notes](../MASTER_NOTES.md) · 🏠 [Root README](../README.md)
+⬅️ [Level 3](<../Level3- Memory_and_Human_In_the_Loop/README.md>) · ➡️ **Next:** [Level 5: MCP](../Level5-MCP/README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 🏠 [Root README](../README.md)
