@@ -1,515 +1,607 @@
-# 📘 Level 3: Memory and Human-in-the-Loop (HITL)
+# 📘 Level 4: RAG (Retrieval-Augmented Generation)
 
-[![Level](https://img.shields.io/badge/Level-3-red)](./README.md) ![Difficulty](https://img.shields.io/badge/Difficulty-Advanced-red) ![Status](https://img.shields.io/badge/Status-Complete-blue)
+[![Level](https://img.shields.io/badge/Level-4-purple)](./README.md) ![Difficulty](https://img.shields.io/badge/Difficulty-Advanced-red) ![Status](https://img.shields.io/badge/Status-Complete-blue)
 
-> 🏠 [Root README](../README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 📄 [Level README](./README.md) · ⬅️ [Level 2 notes](../Level2-AI-agent/notes.md)
+> 🏠 [Root README](../README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 📄 [Level README](./README.md) · ⬅️ [Level 3 notes](<../Level3- Memory_and_Human_In_the_Loop/notes.md>)
 
-**Overview.** Level 2 agents forget everything and act without asking. Level 3 fixes both. A **checkpointer** (MongoDB) saves the graph's state under a `thread_id`, giving **memory** and the ability to pause and resume. With `interrupt()` the graph pauses for a human to approve or reject a sensitive action, then continues when you send `Command({ resume })`.
+**Overview.** An LLM only knows what it was trained on, and it can't see your private documents. **RAG** fixes that: you load your documents, split them into chunks, turn each chunk into a vector (an **embedding**), and store them in a **vector store**. When a user asks a question, you find the most similar chunks, paste them into the prompt as **context**, and let the LLM answer from them. In this level you build a `/chat-with-pdf` API over `knowledge.pdf`.
 
 ---
 
 ## ✅ Learning objectives
 
-- [ ] Explain short-term memory, checkpoints and threads
-- [ ] Persist state with `MongoDBSaver`
-- [ ] Define custom state with `StateSchema` and Zod
-- [ ] Route on state flags (`approvalRequires`)
-- [ ] Pause with `interrupt()` and resume with `Command({ resume })`
-- [ ] Design a two-endpoint approval API
-- [ ] ➕ Detect paused runs, use `Command({ goto })`, inspect history, trim messages, use long-term memory
+- [ ] Explain why RAG exists (knowledge cutoff, private data, hallucination)
+- [ ] Load and parse a PDF
+- [ ] Split text into overlapping chunks
+- [ ] Create embeddings and explain similarity search
+- [ ] Store and query a vector store
+- [ ] Build the retrieve → augment → generate flow
+- [ ] ➕ Use metadata, scores, retrievers, grounded prompts, persistent stores (Qdrant) and agentic RAG
 
 ## 🗺️ Concept map
 
 ```mermaid
 flowchart TD
-    A[Checkpointer] --> B[thread_id]
-    A --> C[MongoDBSaver]
-    D[Custom StateSchema] --> E[Routing flags]
-    E --> F[interrupt]
-    F --> G[Command resume]
-    A --> F
-    G --> H[Two-endpoint API]
-    A -.NEW.-> I[getState · history · trimming · long-term store]
-    G -.NEW.-> J[Command goto/update · edit approval]
+    A[Why RAG] --> B[Load PDF]
+    B --> C[Chunking]
+    C --> D[Embeddings]
+    D --> E[Vector store]
+    E --> F[Similarity search]
+    F --> G[Augmented prompt]
+    G --> H[LLM answer]
+    E -.NEW.-> I[Metadata · Scores · Retriever · Qdrant]
+    G -.NEW.-> J[Grounding · Sources · Agentic RAG]
+```
+
+## 🔁 The two phases of RAG
+
+```mermaid
+flowchart LR
+    subgraph Ingestion["📥 Ingestion (once)"]
+      P[PDF] --> T[Text] --> CH[Chunks] --> EM[Embeddings] --> VS[(Vector store)]
+    end
+    subgraph Query["💬 Query (every question)"]
+      Q[Question] --> QE[Embed question] --> SS[Similarity search] --> CTX[Top-k chunks]
+      CTX --> PR[Prompt = context + question] --> LLM[Gemini] --> ANS[Answer]
+    end
+    VS --> SS
 ```
 
 ---
 
 # 📖 Concepts covered
 
-### Concept 1: Checkpointer and short-term memory
+### Concept 1: Why RAG?
 
-**📖 Definition.** A checkpointer saves a snapshot (**checkpoint**) of the graph state after every step. This gives **short-term memory** inside one conversation.
+**📖 Definition.** Retrieval-Augmented Generation gives the LLM **relevant facts from your own data at question time**, so it answers from them instead of from memory.
 
 **🧠 How it works.**
-```
-step 1 ─► save checkpoint ─► step 2 ─► save checkpoint ─► ...
-                  (state can be reloaded later)
-```
+
+| Problem with a plain LLM | How RAG helps |
+|---|---|
+| Knowledge cutoff | Retrieves current documents |
+| No access to private files | Searches your PDFs |
+| Hallucinations | Answer is grounded in retrieved text |
+| Context window too small for a whole book | Sends only the relevant chunks |
 
 **💻 Example.**
-```js
-const graph = builder.compile({ checkpointer });   // memory ON
 ```
-Expected output: none; every run is now saved.
+Without RAG: "What is our refund window?" → "I don't know your policy."
+With RAG   : retrieves the policy chunk → "Refunds are accepted within 14 days."
+```
+Expected output: an answer that quotes your document.
 
 **🎯 Real-world uses**
-- Chatbots that remember the conversation
-- Resuming after a server restart
-- Pausing for approval
+- Company knowledge-base chatbots
+- Legal, medical or HR document Q and A
+- Customer support over product manuals
 
 **⚠️ Common mistakes / tips**
-> ⚠️ `MemorySaver` loses data on restart. Use a database saver in production.
+> 💡 RAG vs fine-tuning: RAG adds *knowledge* (cheap to update); fine-tuning changes *behaviour or style*.
+> ⚠️ RAG reduces hallucination but doesn't remove it.
 
 ---
 
-### Concept 2: `thread_id`
+### Concept 2: Loading a PDF (`pdf-parse`)
 
-**📖 Definition.** An id that names one conversation. The same id continues it; a new id starts fresh.
+**📖 Definition.** Reading a file and extracting its plain text so it can be processed.
 
 **🧠 How it works.**
 ```
-thread "user01" ─► checkpoints A, B, C
-thread "user02" ─► checkpoints X, Y
+knowledge.pdf ──fs.readFileSync──► Buffer ──PDFParse.getText()──► text
 ```
 
-**💻 Example.**
+**💻 Example.** (from your code)
 ```js
-await graph.invoke({ prompt: "Hi" }, { configurable: { thread_id: "user01" } });
-await graph.invoke({ prompt: "Again" }, { configurable: { thread_id: "user01" } }); // same thread
+import fs from "fs";
+import { PDFParse } from "pdf-parse";
+
+const buffer = fs.readFileSync("./knowledge.pdf");
+const parser = new PDFParse({ data: buffer });
+const result = await parser.getText();
+console.log(result.text.slice(0, 80));
 ```
-Expected output: the second call sees the state saved by the first.
+Expected output: the first 80 characters of the PDF's text.
 
 **🎯 Real-world uses**
-- One thread per user or chat window
-- Separate support tickets
-- Multiple parallel conversations
+- Ingesting manuals, contracts and reports
+- Building a searchable archive
+- Turning scanned-then-OCR'd documents into text
 
 **⚠️ Common mistakes / tips**
-> ⚠️ Your `/chat` makes a new `randomUUID()` each call, so nothing carries over. Reuse an id for chat memory.
+> ⚠️ Scanned (image-only) PDFs return no text. They need OCR first.
+> 💡 Other loaders exist for `.txt`, `.docx`, web pages and CSV files.
 
 ---
 
-### Concept 3: `MongoDBSaver`
+### Concept 3: Chunking (`RecursiveCharacterTextSplitter`)
 
-**📖 Definition.** A checkpointer that stores checkpoints in MongoDB so state survives restarts.
+**📖 Definition.** Splitting long text into smaller pieces (**chunks**). Each chunk is embedded and retrieved separately.
 
 **🧠 How it works.**
 ```
-graph ──► MongoDBSaver ──► MongoClient ──► MongoDB (collections for checkpoints)
+[ chunk 1 : 1000 chars ]
+                [ chunk 2 : starts 150 chars before chunk 1 ends ]   ← overlap
+                                [ chunk 3 ... ]
 ```
+- `chunkSize`: maximum characters per chunk
+- `chunkOverlap`: characters shared with the previous chunk, so ideas aren't cut in half
+- "Recursive" means it tries to split on paragraphs, then lines, then sentences, then words
 
-**💻 Example.** (your code)
+**💻 Example.** (from your code)
 ```js
-import { MongoClient } from "mongodb";
-import { MongoDBSaver } from "@langchain/langgraph-checkpoint-mongodb";
+import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 
-const client = new MongoClient(process.env.MONGODB_URI);
-const checkpointer = new MongoDBSaver({ client });
+const splitter = new RecursiveCharacterTextSplitter({ chunkSize: 1000, chunkOverlap: 150 });
+const docs = await splitter.createDocuments([text]);
+console.log(docs.length, docs[0].pageContent.length);
 ```
-Expected output: checkpoints appear in your MongoDB database after a run.
+Expected output: e.g. `42 987` (number of chunks, length of the first).
 
 **🎯 Real-world uses**
-- Production chat memory
-- Long-running approvals
-- Audit trail of agent steps
+- Making long documents searchable
+- Keeping each chunk about one idea
+- Staying inside the embedding and context limits
 
 **⚠️ Common mistakes / tips**
-> ⚠️ A missing `MONGODB_URI` makes `new MongoClient(undefined)` throw at startup.
-> 💡 `dns.setServers([...])` in your code works around DNS problems with Atlas SRV URLs.
+> ⚠️ Chunks too big → vague matches and wasted tokens. Too small → lost context.
+> 💡 Start with 500 to 1000 characters and 10 to 20% overlap, then tune using real questions.
 
 ---
 
-### Concept 4: Custom state with `StateSchema`
+### Concept 4: Embeddings
 
-**📖 Definition.** Your own state fields, defined with Zod, instead of the message-only state from Level 2.
+**📖 Definition.** An embedding turns text into a list of numbers (a **vector**) that captures its *meaning*. Texts with similar meaning get nearby vectors.
 
-**🧠 How it works.** Each node returns only the fields it changes.
-
-**💻 Example.** (your code)
-```js
-import { StateSchema } from "@langchain/langgraph";
-import { z } from "zod";
-
-const customState = new StateSchema({
-  prompt: z.string(),
-  approvalRequires: z.boolean(),
-  aiResponse: z.string(),
-  approved: z.boolean(),
-  result: z.string(),
-});
+**🧠 How it works.**
 ```
-Expected output: none; the graph now carries these five fields.
+"car"        → [0.12, -0.40, 0.88, ...]
+"automobile" → [0.11, -0.38, 0.90, ...]   ← close to "car"
+"banana"     → [-0.70, 0.22, 0.05, ...]   ← far away
+```
+
+**💻 Example.** (from your code)
+```js
+import { GoogleGenerativeAIEmbeddings } from "@langchain/google-genai";
+
+const embeddings = new GoogleGenerativeAIEmbeddings({ model: "gemini-embedding-001" });
+const vec = await embeddings.embedQuery("What is Node.js?");
+console.log(vec.length);
+```
+Expected output: the vector's length (the model's dimension count, for example `3072` by default; set `outputDimensionality` if you need a smaller one).
 
 **🎯 Real-world uses**
-- Workflows with business fields (order id, status)
-- Approval flows
-- Multi-step forms
+- Semantic search ("meaning" not keywords)
+- Recommendations
+- Duplicate detection and clustering
 
 **⚠️ Common mistakes / tips**
-> 💡 Keep state small and serialisable (strings, numbers, booleans, plain objects).
+> ⚠️ Use the **same embedding model** for the documents and the questions.
+> 💡 Your comment says "768 dimensions", but check the real value with `vec.length` before configuring a database that needs a fixed size.
 
 ---
 
-### Concept 5: Routing on state flags
+### Concept 5: Vector store (`MemoryVectorStore`)
 
-**📖 Definition.** The agent sets a flag (`approvalRequires`) and a router sends the run to the approval step or to the end.
+**📖 Definition.** A database that stores vectors with their text and finds the closest ones to a query vector.
+
+**🧠 How it works.**
+```
+addDocuments(docs) ─► embeds each chunk ─► stores [vector + text + metadata]
+```
+`MemoryVectorStore` keeps everything in RAM.
+
+**💻 Example.** (from your code)
+```js
+import { MemoryVectorStore } from "@langchain/classic/vectorstores/memory";
+
+const vectorStore = new MemoryVectorStore(embeddings);
+await vectorStore.addDocuments(docs);      // embed + store
+```
+Expected output: none; the chunks are now searchable.
+
+**🎯 Real-world uses**
+- Fast prototypes and tests
+- Small, temporary datasets
+- Learning RAG without a database
+
+**⚠️ Common mistakes / tips**
+> ⚠️ Data is **lost on restart**, so your server re-embeds the whole PDF every time it starts (slow and costs API calls). See Concept 12 (Qdrant).
+
+---
+
+### Concept 6: Similarity search (retrieval)
+
+**📖 Definition.** Embedding the question and returning the `k` stored chunks whose vectors are closest to it.
 
 **🧠 How it works.**
 ```mermaid
 flowchart LR
-    A[agent] -->|approvalRequires=true| P[approval]
-    A -->|false| E([__end__])
+    Q["Question"] --> QV["Question vector"] --> M{"Compare with all chunk vectors"} --> T["Top-k most similar chunks"]
 ```
+Closeness is usually **cosine similarity** (the angle between vectors).
 
-**💻 Example.** (your code)
+**💻 Example.** (from your code)
 ```js
-const shouldContinue = async (state) => (state.approvalRequires ? "approval" : "__end__");
+const doc = await vectorStore.similaritySearch("What is the event loop?", 5);
+console.log(doc.length);
+console.log(doc[0].pageContent.slice(0, 100));
 ```
-Expected output: "Hello" → `__end__`; "Send an email" → `approval`.
+Expected output: `5`, then the first 100 characters of the best-matching chunk.
 
 **🎯 Real-world uses**
-- Risk-based approvals
-- Escalation to humans
-- Content moderation
+- Finding relevant policy paragraphs
+- "Find similar" features
+- Pulling code examples from docs
 
 **⚠️ Common mistakes / tips**
-> ⚠️ Don't rely only on the LLM's own flag for security. Add code-side rules too (for example tool allow-lists).
+> 💡 `k` is a trade-off: small `k` may miss the answer; large `k` adds noise and cost. Try 3 to 5.
 
 ---
 
-### Concept 6: `interrupt()`: pausing for a human
+### Concept 7: Augmenting the prompt (context injection)
 
-**📖 Definition.** `interrupt(payload)` stops the graph, saves state, and returns `payload` to the caller. When resumed, `interrupt()` returns the human's answer.
+**📖 Definition.** Putting the retrieved chunks into the prompt so the model can use them.
 
 **🧠 How it works.**
 ```
-approvalNode runs ─► interrupt(payload) ─► ⏸ saved in MongoDB
-                                           (caller receives payload)
+system : "You are a RAG assistant. Context: <chunk1> <chunk2> ..."
+human  : "<user question>"
 ```
 
-**💻 Example.** (your code)
+**💻 Example.** (from your code)
 ```js
-import { interrupt } from "@langchain/langgraph";
+const context = doc.map((d) => d.pageContent).join("\n\n");
 
-const approvalNode = async (state) => {
-  const answer = interrupt({
-    message: "Do you approve this action?",
-    prompt: state.prompt,
-    aiResponse: state.aiResponse,
-  });
-  return { approved: String(answer).trim().toLowerCase() === "yes" };
-};
+const result = await model.invoke([
+  { role: "system", content: `you are a rag assistant and use this context ${context}` },
+  { role: "human", content: prompt },
+]);
 ```
-Expected output: the first run pauses; after resume, `approved` is `true` for `"yes"`.
+Expected output: an answer based on the retrieved text.
 
 **🎯 Real-world uses**
-- Approving payments or deletions
-- Reviewing drafts before sending
-- Asking the user for missing info
+- Support bots quoting the manual
+- Study assistants over textbooks
+- Internal search over wikis
 
 **⚠️ Common mistakes / tips**
-> ⚠️ A checkpointer is **required**.
-> ⚠️ On resume the node **restarts from its top**, so keep code before `interrupt()` free of side effects.
+> ⚠️ Your system prompt doesn't forbid outside knowledge, so the model may still make things up. See Concept 10 (grounding).
 
 ---
 
-### Concept 7: `Command({ resume })`
+### Concept 8: The full RAG endpoint
 
-**📖 Definition.** The object you pass to `invoke` to continue a paused run and supply the human's answer.
-
-**🧠 How it works.**
-```
-invoke(new Command({resume:"yes"}), {thread_id}) ─► load checkpoint ─► interrupt() returns "yes" ─► continue
-```
-
-**💻 Example.** (your code)
-```js
-import { Command } from "@langchain/langgraph";
-
-const result = await graph.invoke(
-  new Command({ resume: String(answer) }),
-  { configurable: { thread_id: threadId } }   // must match the paused thread
-);
-```
-Expected output: `{ result: "action approved " }` for `"yes"`, `"action reject by human"` otherwise.
-
-**🎯 Real-world uses**
-- Approve/reject buttons in a UI
-- Slack approval messages
-- Manager sign-off
-
-**⚠️ Common mistakes / tips**
-> ⚠️ A wrong or missing `thread_id` cannot find the paused run.
-
----
-
-### Concept 8: Two-endpoint HITL API design
-
-**📖 Definition.** One endpoint starts the run, a second resumes it, because the pause lasts longer than one HTTP request.
+**📖 Definition.** Putting it all together: **retrieve → augment → generate**.
 
 **🧠 How it works.**
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant API as Express
-    participant G as Graph
-    U->>API: POST /chat {prompt}
-    API->>G: invoke(thread_id = UUID)
-    G-->>API: paused at approval
-    API-->>U: {threadId, ai}
-    U->>API: POST /chat/resume {threadId, answer}
-    API->>G: invoke(Command{resume})
-    G-->>API: result
-    API-->>U: {result}
+    participant API as /chat-with-pdf
+    participant VS as Vector store
+    participant LLM as Gemini
+    U->>API: {prompt}
+    API->>VS: similaritySearch(prompt, 5)
+    VS-->>API: 5 chunks
+    API->>LLM: system(context) + human(prompt)
+    LLM-->>API: answer
+    API-->>U: JSON text
 ```
 
-**💻 Example.** (your code, shortened)
+**💻 Example.** (from your code)
 ```js
-app.post("/chat", async (req, res) => {
-  const threadId = randomUUID();
-  const result = await graph.invoke({ prompt: req.body.prompt }, { configurable: { thread_id: threadId } });
-  res.json({ threadId, result: result.result, ai: result.aiResponse });
-});
+const upload = async () => {                       // 1) INGEST (runs at startup)
+  const buffer = fs.readFileSync("./knowledge.pdf");
+  const text = (await new PDFParse({ data: buffer }).getText()).text;
+  const docs = await new RecursiveCharacterTextSplitter({ chunkSize: 1000, chunkOverlap: 150 })
+    .createDocuments([text]);
+  await vectorStore.addDocuments(docs);
+};
+await upload();                                    // top-level await: server starts after this
 
-app.post("/chat/resume", async (req, res) => {
-  const { threadId, answer } = req.body;
-  const result = await graph.invoke(new Command({ resume: String(answer) }), { configurable: { thread_id: threadId } });
-  res.json({ threadId, result: result.result });
+app.post("/chat-with-pdf", async (req, res) => {   // 2) QUERY (every request)
+  const { prompt } = req.body;
+  const doc = await vectorStore.similaritySearch(prompt, 5);
+  const context = doc.map((d) => d.pageContent).join("\n\n");
+  const result = await model.invoke([
+    { role: "system", content: `you are a rag assistant and use this context ${context}` },
+    { role: "human", content: prompt },
+  ]);
+  return res.json(result.content);
 });
 ```
-Expected output: `/chat` → `{threadId:"…", ai:"…"}`; `/chat/resume` → `{threadId:"…", result:"action approved "}`
+Request `{"prompt":"What does the PDF say about modules?"}` → Expected output: a text answer drawn from the PDF.
 
 **🎯 Real-world uses**
-- Human review queues
-- Approval dashboards
-- Long-running workflows
+- "Chat with your PDF" apps
+- Internal documentation assistants
+- Customer-support copilots
 
 **⚠️ Common mistakes / tips**
-> ⚠️ Anyone holding a `threadId` can approve. Add authentication and tie each thread to its owner.
-
----
-
-### Concept 9: `randomUUID()` for thread ids
-
-**📖 Definition.** Node's built-in generator for unique ids, used so threads never collide.
-
-**🧠 How it works.** Produces a random 128-bit id as a string.
-
-**💻 Example.**
-```js
-import { randomUUID } from "node:crypto";
-console.log(randomUUID());
-```
-Expected output: something like `3b241101-e2bb-4255-8caf-4136c566a962`
-
-**🎯 Real-world uses**
-- Thread ids
-- Request ids for logging
-- Database keys
-
-**⚠️ Common mistakes / tips**
-> 💡 Generate the id once per conversation and return it to the client.
+> 💡 Ingestion (heavy, once) and querying (light, many times) are separate jobs. Keep them separate in real projects.
+> ⚠️ No `try/catch` here: an embedding or LLM error returns a 500 with no message.
 
 ---
 
 # ➕ Additional concepts (NEW)
 
-### Concept 10 (NEW): Detecting a paused run (`getState`)
+### Concept 9 (NEW): Documents and metadata
 
-**📖 Definition.** Inspecting a thread to see whether it is waiting for a human and what its state is.
-
-**🧠 How it works.** `snapshot.next` lists the nodes about to run; non-empty means paused.
-
-**💻 Example.**
-```js
-const snap = await graph.getState({ configurable: { thread_id: threadId } });
-console.log(snap.next);    // [ 'approval' ] means waiting
-console.log(snap.values);  // current state fields
-```
-Expected output: `[ 'approval' ]` then the state object.
-
-**🎯 Real-world uses**
-- Showing a "pending approvals" list
-- Preventing double resume
-- Debugging stuck runs
-
-**⚠️ Common mistakes / tips**
-> ⚠️ Calling resume on a thread that isn't paused can start unexpected work. Check first.
-
----
-
-### Concept 11 (NEW): `Command({ goto, update })`
-
-**📖 Definition.** A node can return a `Command` to update state **and** choose the next node in one step.
+**📖 Definition.** A LangChain `Document` is `{ pageContent, metadata }`. Metadata (source file, page number, tags) travels with each chunk.
 
 **🧠 How it works.**
 ```
-return new Command({ update:{approved:true}, goto:"action" })
+createDocuments([text], [{ source: "knowledge.pdf" }])
+   → each chunk keeps { source: "knowledge.pdf", loc: {...} }
 ```
 
 **💻 Example.**
 ```js
-const approvalNode = async (state) => {
-  const answer = interrupt({ message: "Approve?" });
-  const ok = String(answer).toLowerCase() === "yes";
-  return new Command({ update: { approved: ok }, goto: ok ? "action" : "__end__" });
-};
+const docs = await splitter.createDocuments([text], [{ source: "knowledge.pdf", topic: "nodejs" }]);
+await vectorStore.addDocuments(docs);
+
+const hits = await vectorStore.similaritySearch("streams", 3);
+console.log(hits[0].metadata);
 ```
-Expected output: `"yes"` goes to `action`; anything else ends the run.
+Expected output: `{ source: 'knowledge.pdf', topic: 'nodejs', loc: {...} }`
 
 **🎯 Real-world uses**
-- Dynamic routing inside a node
-- Cleaner approval and rejection paths
-- Handing off between agents
+- Showing sources with answers
+- Filtering by department, date or file
+- Multi-document knowledge bases (for example `knowledge.pdf` plus `nodejs_ebook.pdf`)
 
 **⚠️ Common mistakes / tips**
-> 💡 Use `goto` when routing is decided inside the node. Use conditional edges when it depends only on state.
+> 💡 Add metadata at ingestion time. Adding it later means re-embedding.
 
 ---
 
-### Concept 12 (NEW): Edit-and-approve pattern
+### Concept 10 (NEW): Grounded prompts (reduce hallucination)
 
-**📖 Definition.** The human can **change** the proposed action before approving, not just say yes or no.
-
-**🧠 How it works.** The resume value is an object, for example `{ decision, content }`.
-
-**💻 Example.**
-```js
-const reply = interrupt({ draft: state.aiResponse });          // human sees the draft
-const final = reply.decision === "edit" ? reply.content : state.aiResponse;
-return { aiResponse: final, approved: reply.decision !== "reject" };
-```
-Resume with: `new Command({ resume: { decision: "edit", content: "Hi Bob, running late." } })`
-Expected output: the edited text is used for the action.
-
-**🎯 Real-world uses**
-- Reviewing emails before sending
-- Adjusting refund amounts
-- Fixing generated code before running it
-
-**⚠️ Common mistakes / tips**
-> ⚠️ Validate the resume payload (decision must be one of the known values).
-
----
-
-### Concept 13 (NEW): Running real tools after approval
-
-**📖 Definition.** In your project the tools are bound but never run, and `actionNode` only returns text. The complete pattern runs the tool **after** approval.
+**📖 Definition.** A system prompt that tells the model to answer **only from the context** and to say so when the answer isn't there.
 
 **🧠 How it works.**
 ```
-agent (proposes tool call) ─► approval ⏸ ─► tool_node (runs tool) ─► agent (final answer)
+Rules in system prompt:
+ 1. Use ONLY the context.
+ 2. If missing → say "I don't know based on the document."
+ 3. Keep the answer short.
 ```
 
 **💻 Example.**
 ```js
-const actionNode = async (state) => {
-  if (!state.approved) return { result: "action rejected by human" };
-  const out = await tool3.invoke({ email: state.email, content: state.aiResponse });
-  return { result: out };
-};
+const system = `You are a document assistant.
+Answer ONLY using the context below. If the answer is not in the context,
+reply exactly: "I couldn't find that in the document."
+
+Context:
+${context}`;
 ```
-Expected output: `email sent successfully to bob@x.com with content …` only after approval.
+Question "Who won the 2022 World Cup?" → Expected output: `I couldn't find that in the document.`
 
 **🎯 Real-world uses**
-- Safe email or Slack sending
-- Approved database writes
-- Gated deployments
+- Legal and medical assistants where wrong answers are costly
+- Compliance and policy bots
+- Trustworthy customer support
 
 **⚠️ Common mistakes / tips**
-> ⚠️ Never run the dangerous tool before the interrupt.
+> ⚠️ Put the context in a clearly marked block so user text can't be confused with it.
+> 💡 Documents can contain malicious instructions (**prompt injection**). Tell the model to treat the context as data.
 
 ---
 
-### Concept 14 (NEW): State history and time travel
+### Concept 11 (NEW): Scores, thresholds and sources
 
-**📖 Definition.** Every checkpoint is kept, so you can list past states and replay from one.
+**📖 Definition.** `similaritySearchWithScore` returns each chunk **with a similarity score**, so you can drop weak matches and return sources.
 
 **🧠 How it works.**
 ```
-checkpoint 1 ─► 2 ─► 3 ─► 4   (getStateHistory lists them, newest first)
-              ▲ replay or fork from here
+[ [chunk A, 0.82], [chunk B, 0.61], [chunk C, 0.20] ]  → keep score ≥ 0.5
 ```
+(What the number means depends on the store. Check the scale before choosing a threshold.)
 
 **💻 Example.**
 ```js
-const cfg = { configurable: { thread_id: threadId } };
-for await (const s of graph.getStateHistory(cfg)) {
-  console.log(s.next, Object.keys(s.values));
-}
+const results = await vectorStore.similaritySearchWithScore(prompt, 5);
+const good = results.filter(([, score]) => score >= 0.5);
+
+if (good.length === 0) return res.json({ answer: "No relevant information found." });
+
+const context = good.map(([d]) => d.pageContent).join("\n\n");
+// ...call the model...
+return res.json({ answer: result.content, sources: good.map(([d, s]) => ({ score: s, ...d.metadata })) });
 ```
-Expected output: one line per checkpoint.
+Expected output: `{ answer: "...", sources: [ { score: 0.82, source: 'knowledge.pdf' } ] }`
 
 **🎯 Real-world uses**
-- Debugging an agent's decisions
-- "Undo" and retry
-- Audit logs
+- Showing citations
+- Refusing irrelevant questions without calling the LLM
+- Debugging poor retrieval
 
 **⚠️ Common mistakes / tips**
-> 💡 The history grows with every step. Plan cleanup for old threads.
+> 💡 Log scores for real questions to pick a sensible threshold.
 
 ---
 
-### Concept 15 (NEW): Managing long conversations (trim and summarise)
+### Concept 12 (NEW): Persistent vector database (Qdrant)
 
-**📖 Definition.** With memory on, messages accumulate and eventually exceed the model's context window. Trim or summarise old ones.
+**📖 Definition.** A real vector database that saves vectors on disk or in the cloud, so you embed once and reuse them. Your `package.json` already includes `@langchain/qdrant`.
 
 **🧠 How it works.**
 ```
-[m1 m2 m3 ... m200] ─► trimMessages(max tokens) ─► [latest messages only]
+Ingest once ─► Qdrant collection ─► every restart just connects and searches
 ```
 
 **💻 Example.**
 ```js
-import { trimMessages } from "@langchain/core/messages";
-const trimmed = await trimMessages(state.messages, {
-  maxTokens: 1000, strategy: "last", tokenCounter: model, includeSystem: true,
+import { QdrantVectorStore } from "@langchain/qdrant";
+
+// one-time ingestion
+await QdrantVectorStore.fromDocuments(docs, embeddings, {
+  url: process.env.QDRANT_URL,
+  apiKey: process.env.QDRANT_API_KEY,
+  collectionName: "knowledge",
 });
-const result = await model.invoke(trimmed);
+
+// on server start: connect only
+const vectorStore = await QdrantVectorStore.fromExistingCollection(embeddings, {
+  url: process.env.QDRANT_URL,
+  apiKey: process.env.QDRANT_API_KEY,
+  collectionName: "knowledge",
+});
 ```
-Expected output: only the most recent messages (within 1000 tokens) reach the model.
+Expected output: the collection appears in the Qdrant dashboard, and later restarts skip re-embedding.
 
 **🎯 Real-world uses**
-- Long support chats
-- Controlling cost
-- Avoiding "context too long" errors
+- Production RAG with big document sets
+- Fast server restarts
+- Sharing one index between services
 
 **⚠️ Common mistakes / tips**
-> ⚠️ Trimming can drop important facts. Summarise them or store them in long-term memory.
+> ⚠️ The collection's vector size must match your embedding model's dimensions.
+> ⚠️ Re-running ingestion adds duplicates unless you clear or version the collection.
 
 ---
 
-### Concept 16 (NEW): Long-term memory (Store)
+### Concept 13 (NEW): Retrievers
 
-**📖 Definition.** Facts that persist **across threads** (for example a user's preferences), kept in a key-value or vector store, separate from checkpoints.
+**📖 Definition.** A retriever is a standard "give me relevant docs for this query" interface. You create one from a vector store with `asRetriever()`.
+
+**🧠 How it works.**
+```
+vectorStore.asRetriever({ k: 4 })  →  retriever.invoke(query)  →  Document[]
+```
+Retrievers plug into chains and agents, and other kinds (hybrid, multi-query) share the same interface.
+
+**💻 Example.**
+```js
+const retriever = vectorStore.asRetriever({ k: 4 });
+const docs = await retriever.invoke("How do streams work?");
+console.log(docs.length);
+```
+Expected output: `4`
+
+**🎯 Real-world uses**
+- Swapping retrieval strategies without changing the rest of the code
+- Using the same retriever in chains and agents
+- Adding filters per user
+
+**⚠️ Common mistakes / tips**
+> 💡 Think of the vector store as storage and the retriever as the search strategy on top of it.
+
+---
+
+### Concept 14 (NEW): RAG as an agent tool (agentic RAG)
+
+**📖 Definition.** Wrap retrieval as a **tool** (Level 2) so the agent decides *when* to search your documents, instead of searching on every question.
+
+**🧠 How it works.**
+```mermaid
+flowchart LR
+    U[Question] --> A[agent]
+    A -- "needs docs?" --> R[search_docs tool]
+    R --> A
+    A -- "small talk" --> ANS[Answer directly]
+```
+
+**💻 Example.**
+```js
+import { tool } from "langchain";
+import { z } from "zod";
+
+const searchDocs = tool(
+  async ({ query }) => {
+    const docs = await vectorStore.similaritySearch(query, 4);
+    return docs.map((d) => d.pageContent).join("\n\n");
+  },
+  {
+    name: "search_docs",
+    description: "Search the company PDF for facts. Use for questions about its content.",
+    schema: z.object({ query: z.string().describe("what to look up") }),
+  }
+);
+// add searchDocs to the tools list of your Level 2 agent graph
+```
+"Hello" → answers directly (no search). "What does the PDF say about modules?" → calls `search_docs`.
+
+**🎯 Real-world uses**
+- Assistants that mix web search, DB lookups and document search
+- Skipping needless retrieval (saves cost)
+- Multi-step research over several sources
+
+**⚠️ Common mistakes / tips**
+> 💡 You can combine this with Level 3 memory (`thread_id`) for a chat that remembers earlier questions while using documents.
+
+---
+
+### Concept 15 (NEW): Improving retrieval quality
+
+**📖 Definition.** Techniques to find better chunks when the basic search misses.
 
 **🧠 How it works.**
 
-| | Short-term | Long-term |
-|---|---|---|
-| Scope | One thread | All threads |
-| Tool | Checkpointer | Store |
-| Example | "What I just asked" | "Prefers Python" |
+| Technique | Idea |
+|---|---|
+| Tune chunk size / overlap | Better-shaped chunks |
+| Metadata filters | Search only the right file or section |
+| Multi-query | LLM rewrites the question several ways, merges results |
+| Hybrid search | Combine keyword and vector search |
+| Re-ranking | A second model re-orders the top results |
+| Query rewriting | Turn "and what about it?" into a standalone question using chat history |
 
-**💻 Example.** (in-memory store)
+**💻 Example.** (query rewriting)
 ```js
-import { InMemoryStore } from "@langchain/langgraph";
-const store = new InMemoryStore();
-
-await store.put(["users", "u1"], "prefs", { language: "Python" });
-const item = await store.get(["users", "u1"], "prefs");
-console.log(item.value);
+const standalone = await model.invoke(
+  `Chat history: ${history}\nRewrite the last question as a standalone question: ${prompt}`
+);
+const docs = await vectorStore.similaritySearch(standalone.content, 5);
 ```
-Expected output: `{ language: 'Python' }`
+History: "Tell me about streams." → "And pipes?" → Expected output: standalone question like `How do pipes work in Node.js streams?`
 
 **🎯 Real-world uses**
-- Personalisation
-- Remembering past issues
-- Knowledge a bot builds over time
+- Large, messy knowledge bases
+- Follow-up questions in chat
+- Raising answer accuracy in production
 
 **⚠️ Common mistakes / tips**
-> ⚠️ `InMemoryStore` is lost on restart. Use a persistent store in production.
+> 💡 Measure first. Keep a small list of test questions with expected answers and re-run it after every change.
+
+---
+
+### Concept 16 (NEW): Error handling and ingestion hygiene
+
+**📖 Definition.** Making the RAG service robust: guard against missing input and failures, and keep ingestion separate from serving.
+
+**🧠 How it works.**
+```
+validate prompt ─► retrieve ─► (no results? say so) ─► generate ─► respond
+         400                         200                      500 on error
+```
+
+**💻 Example.**
+```js
+app.post("/chat-with-pdf", async (req, res) => {
+  try {
+    const { prompt } = req.body;
+    if (!prompt?.trim()) return res.status(400).json({ error: "prompt is required" });
+    const doc = await vectorStore.similaritySearch(prompt, 5);
+    // ...build context, call model...
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Something went wrong" });
+  }
+});
+```
+Expected output: `{"error":"prompt is required"}` with status 400 for an empty body.
+
+**🎯 Real-world uses**
+- Stable public APIs
+- Clear logs when embeddings or the LLM fail
+- Running ingestion as a separate script or job
+
+**⚠️ Common mistakes / tips**
+> ⚠️ Your server won't start listening until `await upload()` finishes, and a failure there stops it. Ingest in a separate script when the data is large.
+> ⚠️ Free-tier embedding APIs have rate limits, so batch large documents.
 
 ---
 
@@ -517,46 +609,46 @@ Expected output: `{ language: 'Python' }`
 
 | Concept | Purpose | Example | Use case |
 |---|---|---|---|
-| Checkpointer | Save state each step | `compile({checkpointer})` | Memory |
-| `thread_id` | Name a conversation | `configurable:{thread_id}` | Per-user chat |
-| `MongoDBSaver` | Persist checkpoints | `new MongoDBSaver({client})` | Production |
-| `StateSchema` | Custom state | `new StateSchema({...})` | Workflows |
-| State-flag routing | Branch on state | `approvalRequires` | Approval gate |
-| `interrupt` | Pause for human | `interrupt({...})` | Approvals |
-| `Command({resume})` | Continue | `new Command({resume})` | Resume run |
-| Two-endpoint API | Start and resume | `/chat`, `/chat/resume` | Review queue |
-| `randomUUID` | Unique ids | `randomUUID()` | Thread ids |
-| ➕ `getState` | Inspect pause | `snap.next` | Pending list |
-| ➕ `Command({goto})` | Route inside node | `goto:"action"` | Branching |
-| ➕ Edit pattern | Human edits action | `{decision, content}` | Draft review |
-| ➕ Tools after approval | Safe execution | `tool3.invoke()` in action | Email send |
-| ➕ History | Replay and debug | `getStateHistory` | Audit |
-| ➕ Trim / summarise | Limit context | `trimMessages` | Long chats |
-| ➕ Store | Cross-thread facts | `store.put/get` | Personalisation |
+| Why RAG | Ground answers in your data | retrieve → augment → generate | Knowledge bots |
+| PDF loading | Get text from files | `new PDFParse({data}).getText()` | Manuals |
+| Chunking | Pieces that fit and focus | `RecursiveCharacterTextSplitter` | Long docs |
+| Embeddings | Meaning as vectors | `embedQuery(text)` | Semantic search |
+| Vector store | Store and search vectors | `MemoryVectorStore` | Prototype |
+| Similarity search | Top-k closest chunks | `similaritySearch(q, 5)` | Retrieval |
+| Prompt augmentation | Give context to the LLM | system = context | Answers |
+| Full endpoint | End-to-end RAG | `/chat-with-pdf` | Chat with PDF |
+| ➕ Metadata | Track source and filter | `createDocuments(texts, metas)` | Citations |
+| ➕ Grounded prompt | Stop made-up answers | "answer only from context" | Compliance |
+| ➕ Scores | Drop weak matches | `similaritySearchWithScore` | Refusals |
+| ➕ Qdrant | Persistent index | `QdrantVectorStore` | Production |
+| ➕ Retriever | Standard search interface | `asRetriever({k})` | Chains, agents |
+| ➕ Agentic RAG | Agent decides when to search | `search_docs` tool | Multi-source |
+| ➕ Quality techniques | Better recall | rewrite, rerank, filters | Accuracy |
+| ➕ Robustness | Reliable service | validation + try/catch | Production |
 
 ---
 
 ## 📝 Practice questions
 
 **🟢 Easy**
-1. What is a checkpoint?
-2. What does `thread_id` identify?
-3. Why is a checkpointer required for `interrupt`?
-4. What does `Command({ resume })` carry?
-5. What is the difference between `MemorySaver` and `MongoDBSaver`?
+1. What problem does RAG solve?
+2. What is an embedding?
+3. Why do chunks overlap?
+4. What does `similaritySearch(prompt, 5)` return?
+5. Why must documents and questions use the same embedding model?
 
 **🟡 Medium**
-6. Why does your `/chat` not remember earlier messages, and how would you fix it?
-7. What happens to code before `interrupt()` when the node resumes?
-8. Write the routing function for "approve → action, reject → end".
+6. Why does your server re-embed the PDF on every restart, and how would you avoid it?
+7. Rewrite the system prompt so the model refuses to answer outside the context.
+8. What happens to answer quality if `chunkSize` is 100? If it is 5000?
 
 **🔴 Challenging**
-9. Extend the flow so an approved email is **actually sent** with `tool3`, with `email` and `content` stored in state. Which nodes change?
-10. Design a `GET /pending` endpoint that lists paused threads and a safe `/chat/resume` that rejects threads that are not paused. Which API calls do you use?
+9. Add the second file `nodejs_ebook.pdf` to the index with metadata, and return the source file with each answer.
+10. Turn retrieval into a `search_docs` tool inside your Level 2 agent graph, then add a Level 3 checkpointer so the chat remembers earlier questions.
 
 <details><summary>💡 Hints</summary>
 
-1. A saved snapshot of state. 3. The paused state must be stored somewhere. 6. It creates a new `randomUUID()` per call; reuse an id. 7. It runs again. 9. Add `email` to the state, set it in `agent`, run `tool3` in `actionNode` only if `approved`. 10. `graph.getState(...).next` is non-empty when paused.
+1. The model lacks your private or recent data. 2. A vector that represents the text's meaning. 3. So sentences at a boundary aren't cut off from their context. 4. An array of the 5 closest `Document`s. 5. Different models produce incompatible vector spaces. 6. `MemoryVectorStore` lives in RAM; use Qdrant or ingest once. 7. See Concept 10. 8. 100 loses context; 5000 gives vague matches. 9. Load both PDFs, pass `{source: "..."}` in `createDocuments`, return `d.metadata`. 10. Same loop as Level 2, plus `compile({ checkpointer })` and a stable `thread_id`.
 </details>
 
-⬅️ [Level 2](../Level2-AI-agent/notes.md) · 📚 [Master notes](../MASTER_NOTES.md)
+⬅️ [Level 3](<../Level3- Memory_and_Human_In_the_Loop/notes.md>) · 📚 [Master notes](../MASTER_NOTES.md)

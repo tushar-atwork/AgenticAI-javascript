@@ -1,6 +1,6 @@
 # 📚 MASTER NOTES: Agentic AI with JavaScript
 
-![Levels](https://img.shields.io/badge/Levels-3-blue) ![Stack](https://img.shields.io/badge/Stack-Node%20·%20Express%20·%20LangChain%20·%20LangGraph-informational) ![Status](https://img.shields.io/badge/Status-Revision%20sheet-success)
+![Levels](https://img.shields.io/badge/Levels-4-blue) ![Stack](https://img.shields.io/badge/Stack-Node%20·%20Express%20·%20LangChain%20·%20LangGraph-informational) ![Status](https://img.shields.io/badge/Status-Revision%20sheet-success)
 
 > One place to revise every concept from Level 1 to Level 3. Deep dives live in each level's `notes.md`. 🏠 [Root README](./README.md)
 
@@ -9,14 +9,14 @@
 ## 📑 Table of contents
 
 1. [Level-wise revision sheets](#-level-wise-revision-sheets)
-   - [🟢 Level 1](#-level-1-llm-rest-api) · [🟡 Level 2](#-level-2-agents-and-tools) · [🔴 Level 3](#-level-3-memory-and-hitl)
+   - [🟢 Level 1](#-level-1-llm-rest-api) · [🟡 Level 2](#-level-2-agents-and-tools) · [🔴 Level 3](#-level-3-memory-and-hitl) · [🟣 Level 4](#-level-4-rag)
 2. [Cheat sheet](#-cheat-sheet)
 3. [Concept map](#-concept-map)
 4. [Common mistakes](#-common-mistakes)
 5. [Interview / exam questions](#-interview--exam-questions)
 6. [Final revision checklist](#-final-revision-checklist)
 
-Full notes: [Level 1](./Level1/notes.md) · [Level 2](./Level2-AI-agent/notes.md) · [Level 3](<./Level3- Memory_and_Human_In_the_Loop/notes.md>)
+Full notes: [Level 1](./Level1/notes.md) · [Level 2](./Level2-AI-agent/notes.md) · [Level 3](<./Level3- Memory_and_Human_In_the_Loop/notes.md>) · [Level 4](./Level4-RAG/notes.md)
 
 ---
 
@@ -93,6 +93,29 @@ Full notes: [Level 1](./Level1/notes.md) · [Level 2](./Level2-AI-agent/notes.md
 
 > 💡 **L3 in one line:** checkpointer + `thread_id` = memory. `interrupt` + `Command({resume})` = human approval.
 
+## 🟣 Level 4: RAG
+📘 [Full notes](./Level4-RAG/notes.md) · 📄 [README](./Level4-RAG/README.md)
+
+| Concept | One-line definition | Minimal example | Use case |
+|---|---|---|---|
+| RAG | Retrieve your data, then generate from it | retrieve → augment → generate | Knowledge bots |
+| PDF loading | Extract text from a file | `new PDFParse({data}).getText()` | Manuals |
+| Chunking | Split text into overlapping pieces | `RecursiveCharacterTextSplitter({chunkSize:1000,chunkOverlap:150})` | Long docs |
+| Embeddings | Text → meaning vector | `embeddings.embedQuery(text)` | Semantic search |
+| Vector store | Stores vectors, finds nearest | `new MemoryVectorStore(embeddings)` | Prototype |
+| Similarity search | Top-k closest chunks | `similaritySearch(q, 5)` | Retrieval |
+| Prompt augmentation | Put chunks in the prompt | system = context | Grounded answers |
+| ➕ Metadata | Source info on each chunk | `createDocuments(texts, metas)` | Citations |
+| ➕ Grounded prompt | "Answer only from context" | refusal text | Compliance |
+| ➕ Scores | Drop weak matches | `similaritySearchWithScore` | Refuse off-topic |
+| ➕ Qdrant | Persistent vector DB | `QdrantVectorStore` | Production |
+| ➕ Retriever | Standard search interface | `asRetriever({k})` | Chains, agents |
+| ➕ Agentic RAG | Retrieval as a tool | `search_docs` tool | Multi-source agents |
+| ➕ Quality techniques | Rewrite, rerank, filter | query rewriting | Accuracy |
+| ➕ Robustness | Validate, catch, separate ingestion | try/catch | Production |
+
+> 💡 **L4 in one line:** chunk → embed → store; at question time search → paste context → generate.
+
 ---
 
 # 🧾 Cheat sheet
@@ -146,6 +169,19 @@ await graph.invoke(new Command({ resume: "yes" }), cfg); // resume
 (await graph.getState(cfg)).next;                       // [] = finished
 ```
 
+### RAG pattern
+```js
+// ingest (once)
+const text = (await new PDFParse({ data: fs.readFileSync("f.pdf") }).getText()).text;
+const docs = await new RecursiveCharacterTextSplitter({ chunkSize: 1000, chunkOverlap: 150 }).createDocuments([text]);
+await vectorStore.addDocuments(docs);
+// query (every request)
+const hits = await vectorStore.similaritySearch(question, 5);
+const context = hits.map(d => d.pageContent).join("\n\n");
+await model.invoke([{ role: "system", content: `Answer ONLY from this context:\n${context}` },
+                    { role: "human", content: question }]);
+```
+
 ### Shortcuts
 
 | Task | Shortcut |
@@ -188,9 +224,19 @@ flowchart TD
       K --> L[interrupt]
       L --> M[Command resume]
     end
+    subgraph L4["🟣 Level 4: RAG"]
+      N[Load PDF] --> O[Chunk]
+      O --> P[Embed]
+      P --> Q[Vector store]
+      Q --> R[Retrieve]
+      R --> S[Augmented prompt]
+    end
     D --> E
     I --> J
     I --> K
+    D --> N
+    S --> D
+    R -. as a tool .-> E
 ```
 
 ```mermaid
@@ -208,8 +254,12 @@ mindmap
       Memory
       HITL
       Persistence
+    Level 4
+      Chunking
+      Embeddings
+      Vector store
+      Retrieval
     Next
-      RAG
       Multi-agent
       MCP
       Deploy
@@ -236,6 +286,11 @@ mindmap
 | 13 | Side effects before `interrupt()` | Move them after (the node re-runs) |
 | 14 | New UUID per `/chat` when you want memory | Reuse the same id |
 | 15 | Running the dangerous tool before approval | Run it only in the post-approval node |
+| 16 | Different embedding models for documents and questions | Use the same model for both |
+| 17 | Re-embedding the PDF on every restart (`MemoryVectorStore`) | Persistent store (Qdrant) or ingest once |
+| 18 | System prompt that doesn't restrict the model to the context | "Answer only from the context" + refusal text |
+| 19 | Chunks too big or too small | Tune `chunkSize` / `chunkOverlap` with test questions |
+| 20 | Indexing scanned PDFs without OCR | OCR first, or use a text-based PDF |
 
 ---
 
@@ -261,9 +316,17 @@ mindmap
 13. Short-term vs long-term memory?
 14. How would you secure the `/chat/resume` endpoint?
 
+**Level 4**
+15. What problem does RAG solve, and how does it differ from fine-tuning?
+16. Describe the ingestion and query phases.
+17. Why do chunks overlap, and how do you pick `chunkSize`?
+18. What is an embedding, and why must the model be the same for documents and queries?
+19. How do you reduce hallucinations in a RAG answer?
+20. How would you make RAG an agent tool, and why?
+
 <details><summary>💡 Answer key</summary>
 
-1. `invoke` returns the whole reply; `stream` yields chunks. 2. Randomness; 0 for extraction and code. 3. A chunk of text (about 4 characters); cost and limits are in tokens. 4. Each request sends only its own prompt. 5. An agent chooses tools and loops. 6. Your code (`ToolNode`). 7. agent → (tool_calls) → tool_node → agent → (none) → end. 8. Defines how new values merge into old (append vs replace). 9. `recursionLimit` plus safe routing. 10. A saver that stores state per step; `thread_id` selects the conversation. 11. `interrupt` pauses and saves; `Command({resume})` with the same thread loads state and returns the answer from `interrupt`. 12. Resume re-executes the node so `interrupt()` can return the value. 13. Within a thread (checkpointer) vs across threads (store). 14. Authenticate users, bind thread to owner, check the thread is paused, and validate the answer.
+1. `invoke` returns the whole reply; `stream` yields chunks. 2. Randomness; 0 for extraction and code. 3. A chunk of text (about 4 characters); cost and limits are in tokens. 4. Each request sends only its own prompt. 5. An agent chooses tools and loops. 6. Your code (`ToolNode`). 7. agent → (tool_calls) → tool_node → agent → (none) → end. 8. Defines how new values merge into old (append vs replace). 9. `recursionLimit` plus safe routing. 10. A saver that stores state per step; `thread_id` selects the conversation. 11. `interrupt` pauses and saves; `Command({resume})` with the same thread loads state and returns the answer from `interrupt`. 12. Resume re-executes the node so `interrupt()` can return the value. 13. Within a thread (checkpointer) vs across threads (store). 14. Authenticate users, bind thread to owner, check the thread is paused, and validate the answer. 15. RAG supplies knowledge at question time (easy to update); fine-tuning changes behaviour or style. 16. Ingest: load, chunk, embed, store. Query: embed question, search top-k, build prompt with context, generate. 17. So ideas aren't cut at boundaries; start around 500 to 1000 characters and tune with test questions. 18. A vector of meaning; different models give incompatible spaces. 19. Grounded system prompt, score thresholds, show sources, refuse when nothing is found. 20. Wrap retrieval in `tool()` so the agent searches only when needed and can combine it with other tools.
 </details>
 
 ---
@@ -295,6 +358,16 @@ mindmap
 - [ ] Two-endpoint approval API
 - [ ] `getState`, `Command({goto})`, edit-and-approve
 - [ ] Tools after approval, history, trimming, long-term store
+
+### 🟣 Level 4
+- [ ] Why RAG (and RAG vs fine-tuning)
+- [ ] PDF loading and chunking (size and overlap)
+- [ ] Embeddings and similarity search
+- [ ] Vector store: memory vs Qdrant
+- [ ] Augmented, grounded prompt
+- [ ] Metadata, scores, sources
+- [ ] Retrievers and agentic RAG
+- [ ] Retrieval-quality techniques
 
 ### 🛡️ Security and quality
 - [ ] No keys in code or comments; `.env` ignored

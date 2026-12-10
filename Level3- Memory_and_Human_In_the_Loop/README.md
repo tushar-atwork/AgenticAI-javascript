@@ -117,4 +117,4 @@ curl -X POST localhost:3001/chat/resume -H "Content-Type: application/json" \
 
 ---
 
-⬅️ [Level 2](../Level2-AI-agent/README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 🏠 [Root README](../README.md)
+⬅️ [Level 2](../Level2-AI-agent/README.md) · ➡️ **Next:** [Level 4: RAG](../Level4-RAG/README.md) · 📚 [Master notes](../MASTER_NOTES.md) · 🏠 [Root README](../README.md)

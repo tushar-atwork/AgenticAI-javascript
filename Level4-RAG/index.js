@@ -13,6 +13,8 @@ app.use(express.json());
 
 const model = new ChatGoogle({model:"gemini-2.5-flash"});
 
+
+//Embedding
 const embeddings = new GoogleGenerativeAIEmbeddings({
   model: "gemini-embedding-001", // 768 dimensions
   
@@ -20,16 +22,19 @@ const embeddings = new GoogleGenerativeAIEmbeddings({
 
 const vectorStore = new MemoryVectorStore(embeddings);
 
+//file-uploading --pdf
 const upload = async()=>{
   const path= "./knowledge.pdf";
   const buffer  = fs.readFileSync(path);
   const pdfResult = new PDFParse({data:buffer})
   const result = await pdfResult.getText();
   const text = result.text
+  //chunking 
   const splitter = new RecursiveCharacterTextSplitter({ chunkSize: 1000, chunkOverlap: 150 })
   const docs = await splitter.createDocuments([text])
+  //storing into the vectorDB
   await vectorStore.addDocuments(docs)
-  // console.log(vectorStore)
+
 }
 
 await upload();
